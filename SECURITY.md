@@ -11,7 +11,7 @@ Report it privately, by either channel:
 
 - Email **security@vericto.com**.
 - Open a private report on GitHub:
-  [Report a vulnerability](https://github.com/vericto/vericto-python/security/advisories/new)
+  [Report a vulnerability](https://github.com/vericto/python-sdk/security/advisories/new)
   (Security tab → "Report a vulnerability"). Only the maintainers can see it.
 
 Include:
@@ -37,7 +37,7 @@ High-priority issues for this package include:
 - **Data leakage to Vericto**: parameter values sent to the API.
 
 Issues in the SQL evaluation itself belong to
-[vericto-engine](https://github.com/vericto/vericto-engine/security).
+[vericto-engine](https://github.com/vericto/engine/security).
 
 ## Disclosure process
 
