@@ -1,6 +1,6 @@
 # Pinned versions the LlamaIndex integration is tested with (CI "extras" job).
-llama-index-core==0.14.25
-sqlalchemy==2.1.6
+llama-index-core==0.14.26
+sqlalchemy==2.1.9
 pytest==9.2.0
-pytest-httpserver==1.2.0
+pytest-httpserver==1.2.1
 werkzeug==3.1.9
