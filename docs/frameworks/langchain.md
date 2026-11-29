@@ -179,7 +179,7 @@ Give a value, or a callable read for every query, for example the `get` of a
 `contextvars.ContextVar` your request handler sets. Fixed values are checked
 against the server's limits when the object is built; see the README's [Business
 policy
-context](https://github.com/vericto/vericto-python/blob/main/README.md#business-policy-context)
+context](https://github.com/vericto/python-sdk/blob/main/README.md#business-policy-context)
 for the limits.
 
 > **Note:** takes effect when business policies are enabled in your workspace.

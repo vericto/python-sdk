@@ -7,7 +7,7 @@ labels: bug
 
 <!--
 Security vulnerabilities: do not open an issue. Report them privately, see
-https://github.com/vericto/vericto-python/security/policy
+https://github.com/vericto/python-sdk/security/policy
 
 Rules and SQL parsing live in vericto-engine. If a specific statement got the wrong
 verdict, you can report it here or in vericto-engine; we move issues to the right

@@ -28,10 +28,10 @@ verdict before each statement runs. Contributions that fit here:
 Contributions that belong elsewhere:
 
 - A statement that got the wrong verdict, a new rule, SQL parsing →
-  [vericto-engine](https://github.com/vericto/vericto-engine).
+  [vericto-engine](https://github.com/vericto/engine).
 - The Node.js SDK → [vericto-node](https://github.com/vericto/vericto-node).
 - The `vericto` command line tool →
-  [vericto-cli](https://github.com/vericto/vericto-cli).
+  [vericto-cli](https://github.com/vericto/cli).
 
 ## Getting started
 

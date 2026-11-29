@@ -2,7 +2,7 @@
 #
 # PyPI trusted publishing (OIDC): no API token is stored anywhere. Before the first
 # tag, add a "pending publisher" on https://pypi.org/manage/account/publishing/ with
-#   project: vericto   owner: vericto   repository: vericto-python
+#   project: vericto   owner: vericto   repository: python-sdk
 #   workflow: release.yml   environment: pypi
 # and create the `pypi` environment in the repository settings (required reviewer).
 #

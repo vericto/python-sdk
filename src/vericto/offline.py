@@ -73,7 +73,7 @@ INSTALL_HINT = (
     "Install Vericto CLI 2.1.0 or later: npm i -g @vericto/vericto-cli, "
     "brew install vericto/tap/vericto, scoop bucket add vericto "
     "https://github.com/vericto/scoop-bucket && scoop install vericto/vericto, or a binary from "
-    "https://github.com/vericto/vericto-cli/releases. Then put it on PATH, or pass "
+    "https://github.com/vericto/cli/releases. Then put it on PATH, or pass "
     "offline_cli_path= / set VERICTO_CLI."
 )
 _WHERE = "The local Vericto engine (vericto serve)"

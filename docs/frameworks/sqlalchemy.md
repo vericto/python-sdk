@@ -50,7 +50,7 @@ this one.
 evaluation (`{"ticket": ..., "tenant": ...}` and the end user's attributes) with
 every statement: a value, or a callable read per statement. They take effect when
 business policies are enabled in your workspace; see the README's [Business policy
-context](https://github.com/vericto/vericto-python/blob/main/README.md#business-policy-context).
+context](https://github.com/vericto/python-sdk/blob/main/README.md#business-policy-context).
 
 ## Async engines
 
