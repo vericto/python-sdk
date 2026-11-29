@@ -40,7 +40,7 @@ langchain = [
   "sqlalchemy>=1.4",
 ]
 llamaindex = ["llama-index-core>=0.12,<0.15", "sqlalchemy>=1.4"]
-openai-agents = ["openai-agents>=0.22,<0.25"]
+openai-agents = ["openai-agents>=0.22,<0.27"]
 pydantic-ai = ["pydantic-ai-slim>=2.0,<3"]
 # Airflow 3 only: Airflow 2 is end-of-life upstream (README, "Airflow").
 airflow = [
