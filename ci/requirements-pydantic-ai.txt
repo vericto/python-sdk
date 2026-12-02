@@ -1,6 +1,6 @@
 # Pinned versions the Pydantic AI integration is tested with (CI "extras" job).
 # The [mcp] extra brings FastMCP's client, for the MCPToolset test.
-pydantic-ai-slim[mcp]==2.75.0
+pydantic-ai-slim[mcp]==2.77.0
 fastmcp-slim==4.2.6
 mcp==2.3.0
 pytest==9.2.0
