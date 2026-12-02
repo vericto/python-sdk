@@ -159,7 +159,7 @@ jobs:
   offline:
     # Offline mode against the real Vericto CLI (vericto serve --stdio): the release
     # binary, its SHA-256 pinned here and checked against the release's .sha256
-    # before it is extracted, as vericto/check-sql installs it. One Python, Linux
+    # before it is extracted, as vericto/sql-check installs it. One Python, Linux
     # only, to keep CI minutes low; tests/test_offline_cli.py fails instead of
     # skipping when the binary is missing (VERICTO_REQUIRE_CLI).
     name: Offline (vericto CLI)
