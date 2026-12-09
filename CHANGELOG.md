@@ -38,6 +38,15 @@ All notable changes to this package are documented here. The format follows
   Both understated how current the documented behaviour is, and a reader pinning
   to the version named in the README would have installed one four releases old.
 
+## [0.9.1] - 2026-12-09
+
+**Republished.** `vericto` 0.9.0 was uploaded to PyPI on 2026-11-16 and served
+downloads until 2026-12-06, then disappeared: `pypi.org/simple/vericto/` returns
+404, which is a deleted project rather than a quarantined one. PyPI never lets a
+filename be reused, even after a project is deleted and recreated, so the same
+0.9.0 artefacts cannot be uploaded again — this release exists to put an
+installable version back on the index. No change to the library.
+
 ## [0.9.0] - 2026-11-16
 
 Offline `ci` checks follow Vericto CLI 2.3.0 and engine 5.1.0: schema DDL blocks
@@ -663,6 +672,7 @@ the Vericto Runtime API (`POST /api/v1/proxy/query`).
 - The Vericto engine does not evaluate the `sqlite` dialect yet: the SQLite
   wrappers raise `VerictoUnsupportedDialect` until the server lists it.
 
+[0.9.1]: https://github.com/vericto/python-sdk/releases/tag/v0.9.1
 [0.9.0]: https://github.com/vericto/vericto-python/releases/tag/v0.9.0
 [0.8.0]: https://github.com/vericto/vericto-python/releases/tag/v0.8.0
 [0.7.0]: https://github.com/vericto/vericto-python/releases/tag/v0.7.0
