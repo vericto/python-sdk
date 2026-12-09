@@ -339,7 +339,7 @@ data in literals). Every evaluation is recorded in the Vericto audit trail.
 When Vericto cannot answer (network error, timeout, HTTP 5xx, a response that is
 not JSON or has no decision, rate limit after retries, or the monthly quota
 `QUOTA_EXCEEDED`), `check()`, `enforce()` and every wrapper follow the same
-contract, shared with vericto-node 0.4.0:
+contract, shared with vericto-node 0.6.0:
 
 - `fail_mode="closed"` (default): raise `VerictoUnavailable`; the statement does
   not run.
@@ -558,7 +558,7 @@ Runtime API stand-in, with scripted models) and the versions it was tested with.
 | Airflow 3 | Official: `vericto.airflow` (`vericto[airflow]`) | [Airflow](#airflow) | Airflow 3.3.2 (common-sql 2.1.1), official constraints |
 | LangChain.js | `@vericto/sdk/langchain` (Node) | [vericto-node](https://github.com/vericto/vericto-node) | see vericto-node |
 
-All on Python 3.13 with vericto 0.5.0 (the OpenAI Agents SDK with 0.6.0, Pydantic AI with 0.7.0). The pattern in one line: call
+All on Python 3.13 with vericto 0.9.0. The pattern in one line: call
 `guard.prepare(sql, dialect)` right before your code executes `sql`, execute what
 it returns, hand a `VerictoBlocked` back to the model as text (rule and
 `suggested_fix`), and let `VerictoUnavailable` / `VerictoConfigError` propagate so
