@@ -6,6 +6,38 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`.github/workflows/startup-failure-guard.yml`**: a daily scheduled job
+  (`actions: read`) that fails when a workflow run in this repository ended in
+  `startup_failure`. GitHub began blocking `pull_request_target` by default in
+  public repositories on 2026-12-02; the CLA workflow stopped starting with no
+  jobs, no logs and no reason exposed by the API, and because a required check
+  that never reports leaves a pull request waiting rather than failing, the
+  repository sat blocked for days before anyone traced it. The guard watches the
+  symptom, so a narrowed Actions event policy or a newly adopted trigger is
+  caught the same way, whatever the cause.
+
+### Fixed
+
+- **CLA `recheck` could not clear a CLA check that never ran.** The verdict
+  normally reaches a branch rule as this job's own check run, which attaches to
+  the head commit only when `pull_request_target` triggered it. Once that trigger
+  started failing at startup, `recheck` matched the `failure` conclusion alone, so
+  a `startup_failure` run was never re-run and the job reported success while
+  publishing no state at all — the required CLA check stayed empty and the pull
+  request waited forever. The `issue_comment` path now publishes the `CLA` commit
+  status itself (`statuses: write`) whatever stopped the other trigger, and
+  re-runs any conclusion a re-run could clear (`failure`, `startup_failure`,
+  `cancelled`, `timed_out`), without making the verdict depend on that re-run
+  succeeding.
+- **README: stale version references.** The framework table said every guide was
+  verified with vericto 0.5.0 (0.6.0 and 0.7.0 for two of them) when the released
+  version is 0.9.0 and CI runs each guide at the working-tree version, and the
+  fail-mode section pointed at vericto-node 0.4.0 rather than the released 0.6.0.
+  Both understated how current the documented behaviour is, and a reader pinning
+  to the version named in the README would have installed one four releases old.
+
 ## [0.9.0] - 2026-11-16
 
 Offline `ci` checks follow Vericto CLI 2.3.0 and engine 5.1.0: schema DDL blocks
