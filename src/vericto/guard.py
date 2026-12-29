@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, cast
 
 from .dialects import normalize_dialect
 from .errors import (
+    VerictoApprovalRequired,
     VerictoBlocked,
     VerictoConfigError,
     VerictoFailOpenWarning,
@@ -24,12 +25,12 @@ from .errors import (
     VerictoUnavailable,
     VerictoUnsupportedDialect,
 )
-from .evaluator import Evaluator
+from .evaluator import ApprovalAware, Evaluator
 from .offline import DEFAULT_PROFILE, OfflineEvaluator, offline_requested
 from .placeholders import from_evaluation_text, to_evaluation_text
 from .policy_context import policy_fields
 from .runtime_api import DEFAULT_MAX_RETRIES, RuntimeApiEvaluator
-from .verdict import Decision, Verdict
+from .verdict import ApprovalStatus, Decision, Verdict
 
 logger = logging.getLogger("vericto")
 
@@ -198,6 +199,50 @@ class Vericto:
             raise VerictoUnsupportedDialect(name, supported, str(api_url))
         return name
 
+    # -- approvals ----------------------------------------------------------------
+
+    def approval_status(self, approval_id: str) -> ApprovalStatus:
+        """Where an approval request stands. Delegates to the evaluator.
+
+        Raises :class:`~vericto.VerictoConfigError` in offline mode: the local engine
+        evaluates rules, it does not hold a workspace's approval requests.
+        """
+        return self._approvals().approval_status(approval_id)
+
+    def wait_for_approval(
+        self, approval_id: str, *, timeout: float = 300.0, poll_interval: float = 5.0
+    ) -> ApprovalStatus:
+        """Block until a person decides, the request expires, or ``timeout`` runs out.
+
+        Typical use, on the exception the guard raised::
+
+            try:
+                v = guard.enforce(sql, "postgres")
+            except VerictoApprovalRequired as asked:
+                status = guard.wait_for_approval(asked.approval_id)
+                if status.runnable:
+                    v = guard.enforce(sql, "postgres")  # the same bytes, never rephrased
+
+        Raises:
+            TimeoutError: nobody decided in time; the request is still open.
+            VerictoConfigError: offline mode, or a request this key may not read.
+        """
+        return self._approvals().wait_for_approval(approval_id, timeout=timeout, poll_interval=poll_interval)
+
+    def _approvals(self) -> ApprovalAware:
+        """The evaluator, if it can answer about approvals at all."""
+        if not isinstance(self.evaluator, ApprovalAware):
+            raise VerictoConfigError(
+                "This evaluator does not know about approval requests"
+                + (
+                    ": offline mode runs the local engine, which evaluates rules but holds no "
+                    "workspace approvals. Use the Runtime API to wait on one."
+                    if self.offline
+                    else ". Approvals are answered by the Vericto Runtime API."
+                )
+            )
+        return self.evaluator
+
     # -- evaluation ---------------------------------------------------------------
 
     def check(
@@ -250,7 +295,9 @@ class Vericto:
         :mod:`vericto.placeholders`). Values are never sent. ``context`` and
         ``end_user`` are sent as in :meth:`check`.
 
-        * ``BLOCKED``: raises :class:`~vericto.VerictoBlocked`.
+        * ``BLOCKED``: raises :class:`~vericto.VerictoBlocked`, or
+          :class:`~vericto.VerictoApprovalRequired` when a person was asked to approve
+          it (a subclass, so it is still blocked and still caught by the base).
         * ``FLAGGED``, ``MONITORED``, ``PARSE_ERROR`` (allowed by the workspace
           policy): logged and passed to ``on_verdict``; the statement may run.
         * a sensitive-column mask: :attr:`Verdict.sql_to_execute` is the rewrite.
@@ -290,6 +337,10 @@ class Vericto:
         self._notify(verdict)
         self._log(verdict)
         if verdict.blocked:
+            # The subclass only when a person was asked, so `except VerictoBlocked`
+            # written before approvals existed catches both and stays correct.
+            if verdict.approval is not None:
+                raise VerictoApprovalRequired(verdict, sql)
             raise VerictoBlocked(verdict, sql)
         if verdict.decision is Decision.FLAGGED and self.warn_on_flag:
             warnings.warn(

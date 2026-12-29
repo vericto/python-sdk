@@ -267,11 +267,13 @@ connections). The wrappers call it for you; call it yourself around anything els
 
 | Method | Does | Raises |
 |---|---|---|
-| `enforce(sql, dialect, *, paramstyle=None, context=None, end_user=None) -> Verdict` | Evaluates and applies the decision: logs flags, applies the fail mode. Run `verdict.sql_to_execute`. | `VerictoBlocked`; `VerictoUnavailable` (fail closed); `VerictoConfigError` |
+| `enforce(sql, dialect, *, paramstyle=None, context=None, end_user=None) -> Verdict` | Evaluates and applies the decision: logs flags, applies the fail mode. Run `verdict.sql_to_execute`. | `VerictoBlocked` (or `VerictoApprovalRequired`, its subclass); `VerictoUnavailable` (fail closed); `VerictoConfigError` |
 | `prepare(sql, dialect, *, paramstyle=None, context=None, end_user=None) -> str` | `enforce()`, returning the SQL text to execute (the masked rewrite when there is one). | as `enforce` |
 | `enforce_all(statements, dialect, *, context=None, end_user=None) -> list[Verdict]` | `enforce()` for a batch, every statement before any of them runs. | as `enforce` |
 | `check(sql, dialect, *, context=None, end_user=None) -> Verdict` | Asks only: returns the verdict whatever it is, `BLOCKED` included; under `fail_mode="open"`, an `UNEVALUATED` verdict with the reason when Vericto cannot answer. | `VerictoUnavailable` (fail closed); `VerictoConfigError` |
 | `require_dialect(dialect) -> str` | Fails fast if the server does not evaluate the dialect; returns the normalized id (`postgresql` → `postgres`). | `VerictoUnsupportedDialect` |
+| `approval_status(approval_id) -> ApprovalStatus` | Where an approval request stands (see [Statement approvals](#statement-approvals)). | `VerictoConfigError`; `VerictoUnavailable` |
+| `wait_for_approval(approval_id, *, timeout=300, poll_interval=5) -> ApprovalStatus` | Blocks until a person decides or the request expires. | `TimeoutError`; as `approval_status` |
 | `clear_cache()` | Drops cached verdicts (see [Caching](#caching)). | |
 | `close()` | Closes the evaluator: the HTTP connections, or the `vericto serve` process offline. `with Vericto(...) as guard:` calls it. Using the guard again reconnects. | |
 
@@ -325,7 +327,7 @@ A `Verdict` (frozen dataclass) carries:
 | `FLAGGED` | Runs it, logs a warning on the `vericto` logger, calls `on_verdict` (and warns with `VerictoFlaggedWarning` if `warn_on_flag=True`). |
 | `MONITORED` | Runs it, logs at INFO, calls `on_verdict`. |
 | `PARSE_ERROR` (allowed) | The workspace's `parse_error_action` let it through: runs it and logs a warning. When the workspace blocks unparseable SQL, the server answers `BLOCKED`. |
-| `BLOCKED` | Raises `VerictoBlocked` (with `verdict`, `findings`, `suggested_fix`) **before** the driver is called. |
+| `BLOCKED` | Raises `VerictoBlocked` (with `verdict`, `findings`, `suggested_fix`) **before** the driver is called — `VerictoApprovalRequired` when a person was asked to approve it ([Statement approvals](#statement-approvals)). |
 | mask (`rewritten_query`) | Runs `rewritten_query` **instead of** your SQL: the sensitive columns come back masked. Never the original. |
 | no verdict | The [fail mode](#fail-mode) decides. |
 
@@ -519,11 +521,54 @@ All inherit from `VerictoError`.
 | Exception | When |
 |---|---|
 | `VerictoBlocked` | Vericto blocked the statement. `.verdict`, `.findings`, `.suggested_fix`, `.sql`. |
+| `VerictoApprovalRequired` | Subclass of `VerictoBlocked`: blocked, **and** a person was asked to approve it. `.approval_id`, `.policy_mode`, `.created`. See [Statement approvals](#statement-approvals). |
 | `VerictoUnavailable` | No verdict and `fail_mode="closed"`. |
 | `VerictoQuotaExceeded` | Subclass of `VerictoUnavailable`: monthly quota used (`.resets_at`). |
 | `VerictoConfigError` | Key, scope, database id, URL or request problem, or an invalid `context` / `end_user`. Offline: no CLI 2.1.0+, offline combined with a key, or a statement the engine refuses (`.code`). Raised in both fail modes. |
 | `VerictoUnsupportedDialect` | Subclass of `VerictoConfigError`: the server does not evaluate that dialect. |
 | `PlaceholderMappingError` | A masked rewrite could not be mapped back to `%s`-style placeholders. |
+
+## Statement approvals
+
+When your workspace has an approval policy covering the rules a statement broke,
+a block also opens an approval request: somebody is asked to approve **that exact
+statement**. The guard then raises `VerictoApprovalRequired`, a subclass of
+`VerictoBlocked` — so code written before approvals existed keeps catching it,
+and keeps being right, because the statement did not run either way.
+
+The one thing not to do is rephrase the statement. A rephrased statement is a
+different statement, so the approval a person is looking at would not cover it,
+and the retry opens a second request instead of joining the one already pending.
+
+<!-- docs-check: skip a fragment (sql is yours, and the wait needs a person) -->
+```python
+from vericto import Vericto, VerictoApprovalRequired
+
+guard = Vericto()
+try:
+    verdict = guard.enforce(sql, "postgres")
+except VerictoApprovalRequired as asked:
+    status = guard.wait_for_approval(asked.approval_id, timeout=300)
+    if status.runnable:
+        verdict = guard.enforce(sql, "postgres")  # the same bytes, never rephrased
+    else:
+        raise  # denied, expired, or approved in a workspace that only observes
+```
+
+`wait_for_approval` blocks until a person decides, the request expires, or the
+timeout runs out (then `TimeoutError`; the request stays open). There is no push
+channel, so waiting is polling: `poll_interval` defaults to 5 seconds, and the
+wait never sleeps past its own deadline.
+
+`status.runnable` is the only field that answers "may it run now". Approved is not
+enough: a workspace in **observe mode** collects the evidence without releasing
+anything, and a grant can already be spent. `approval_status(approval_id)` reads
+the same answer once, without waiting.
+
+The key needs `sql:read` or `proxy:evaluate`; the key that received the approval
+id already has the second. Offline mode cannot wait on an approval — the local
+engine evaluates rules and holds no workspace's requests — and raises
+`VerictoConfigError` saying so.
 
 ## Evaluators
 
@@ -970,7 +1015,12 @@ el `execute()` del driver: `snowflake-connector-python`, `sqlite3`, SQLAlchemy
 (cualquier dialecto) o cualquier driver DB-API.
 
 - **BLOCKED**: lanza `VerictoBlocked` (con hallazgos y corrección sugerida) y la
-  sentencia no llega a la base de datos.
+  sentencia no llega a la base de datos. Si una política de aprobaciones del
+  espacio de trabajo cubre las reglas que la sentencia infringió, se le pide a una
+  persona que apruebe esa sentencia exacta y se lanza `VerictoApprovalRequired`
+  (una subclase): espere la decisión con `wait_for_approval()` en lugar de
+  reformular la sentencia, porque una sentencia reformulada es otra sentencia y
+  ninguna aprobación la cubre.
 - **FLAGGED / MONITORED**: se ejecuta y se registra (logger `vericto`, callback
   `on_verdict`).
 - **Máscara de columnas sensibles**: se ejecuta `rewritten_query`, nunca la original.

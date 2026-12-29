@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +49,45 @@ def blocked(rule: str = "VERICTO-010", fix: Optional[str] = None) -> Dict[str, A
     }
 
 
+def blocked_awaiting_approval(
+    rule: str = "VERICTO-010",
+    *,
+    approval_id: str = "11111111-1111-4111-8111-111111111111",
+    policy_mode: str = "observe",
+    created: bool = True,
+) -> Dict[str, Any]:
+    """A block the Runtime API also opened an approval request for (design §2, trigger B)."""
+    out = blocked(rule)
+    out["body"]["approval"] = {
+        "approval_id": approval_id,
+        "policy_mode": policy_mode,
+        "created": created,
+    }
+    return out
+
+
+def approval_status(
+    status: str = "pending",
+    *,
+    approval_id: str = "11111111-1111-4111-8111-111111111111",
+    runnable: bool = False,
+    **extra: Any,
+) -> Dict[str, Any]:
+    """What GET /api/v1/approvals/<id>/status answers."""
+    body: Dict[str, Any] = {
+        "approval_id": approval_id,
+        "status": status,
+        "runnable": runnable,
+        "approved_rows": None,
+        "approved_bound": None,
+        "expires_at": "2026-12-29T00:00:00.000Z",
+        "grant_expires_at": None,
+        "attempts_left": 3,
+    }
+    body.update(extra)
+    return {"status": 200, "body": body}
+
+
 def flagged(rule: str = "VERICTO-030") -> Dict[str, Any]:
     return {"status": 200, "body": {"decision": "FLAGGED", "rule_code": rule, "severity": "medium"}}
 
@@ -74,6 +114,10 @@ class FakeVericto:
     rules: List[Rule] = field(default_factory=list)
     requests: List[Dict[str, Any]] = field(default_factory=list)
     config_calls: int = 0
+    #: Answers for GET /api/v1/approvals/<id>/status, consumed in order. The last one
+    #: repeats, so a test that only cares about the final decision lists one.
+    approval_answers: List[Dict[str, Any]] = field(default_factory=list)
+    approval_calls: List[str] = field(default_factory=list)
 
     @property
     def url(self) -> str:
@@ -105,6 +149,18 @@ class FakeVericto:
             ok = allowed()
             return Response(json.dumps(ok["body"]), status=200, content_type="application/json")
 
+        def approval(request: Request) -> Response:
+            approval_id = request.path.rsplit("/", 2)[-2]
+            self.approval_calls.append(approval_id)
+            if not self.approval_answers:
+                error = {"code": "NOT_FOUND", "message": "Approval request not found"}
+                return Response(json.dumps({"error": error}), status=404, content_type="application/json")
+            answer = self.approval_answers[0] if len(self.approval_answers) == 1 else self.approval_answers.pop(0)
+            return Response(json.dumps(answer["body"]), status=answer["status"], content_type="application/json")
+
+        self.server.expect_request(re.compile(r"^/api/v1/approvals/[^/]+/status$"), method="GET").respond_with_handler(
+            approval
+        )
         self.server.expect_request("/api/v1/meta/config", method="GET").respond_with_handler(config)
         self.server.expect_request("/api/v1/proxy/query", method="POST").respond_with_handler(evaluate)
 

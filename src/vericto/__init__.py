@@ -20,6 +20,7 @@ from ._version import __version__
 from .dbapi import wrap
 from .dialects import KNOWN_DIALECTS, normalize_dialect
 from .errors import (
+    VerictoApprovalRequired,
     VerictoBlocked,
     VerictoConfigError,
     VerictoError,
@@ -35,11 +36,13 @@ from .offline import OfflineEvaluator
 from .placeholders import PlaceholderMappingError
 from .policy_context import EndUser, PolicyContext
 from .runtime_api import DEFAULT_API_URL, RuntimeApiEvaluator
-from .verdict import Decision, Finding, Verdict
+from .verdict import Approval, ApprovalStatus, Decision, Finding, Verdict
 
 __all__ = [
     "DEFAULT_API_URL",
     "KNOWN_DIALECTS",
+    "Approval",
+    "ApprovalStatus",
     "Decision",
     "EndUser",
     "Evaluator",
@@ -50,6 +53,7 @@ __all__ = [
     "RuntimeApiEvaluator",
     "Verdict",
     "Vericto",
+    "VerictoApprovalRequired",
     "VerictoBlocked",
     "VerictoConfigError",
     "VerictoError",

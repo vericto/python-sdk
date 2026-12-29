@@ -24,11 +24,12 @@ from .errors import (
     VerictoUnsupportedDialect,
 )
 from .policy_context import policy_fields
-from .verdict import Verdict
+from .verdict import ApprovalStatus, Verdict
 
 DEFAULT_API_URL = "https://api.vericto.com"
 EVALUATE_PATH = "/api/v1/proxy/query"
 CONFIG_PATH = "/api/v1/meta/config"
+APPROVALS_PATH = "/api/v1/approvals"
 DEFAULT_TIMEOUT = 5.0
 DEFAULT_MAX_RETRIES = 2
 
@@ -288,6 +289,113 @@ class RuntimeApiEvaluator:
             self._dialects = ids
             self._dialects_at = now
             return ids
+
+    # -- approvals ----------------------------------------------------------------
+
+    def approval_status(self, approval_id: str) -> ApprovalStatus:
+        """What a person has decided about an approval request, so far.
+
+        Reads ``GET /api/v1/approvals/<id>/status``. The answer carries the status, the
+        expiry and the approved row bound — never the statement text, so an approval id
+        is not a way to read SQL back out of Vericto.
+
+        The API key needs ``sql:read`` **or** ``proxy:evaluate``; the key that received
+        the approval id in its own 403 already has the second.
+
+        Raises:
+            VerictoConfigError: no such request in this workspace, or a key that may not
+                read it. Not retried: neither gets better by asking again.
+            VerictoUnavailable: the server could not be asked (network, timeout, 5xx)
+                after the retries. Never confused with "decided": not knowing what a
+                person said is not the same as them having said no.
+        """
+        approval_id = (approval_id or "").strip()
+        if not _UUID_RE.match(approval_id):
+            raise VerictoConfigError(f"Not an approval id: {approval_id!r}. Use VerictoApprovalRequired.approval_id.")
+        url = f"{self.api_url}{APPROVALS_PATH}/{approval_id}/status"
+        headers = dict(self._headers)
+        headers["X-API-Key"] = self._api_key
+
+        last_error = "no attempt made"
+        for attempt in range(self.max_retries + 1):
+            if attempt:
+                time.sleep(self._delay(attempt, None))
+            try:
+                resp = self._http.request(
+                    "GET",
+                    url,
+                    headers=headers,
+                    timeout=urllib3.Timeout(total=self.timeout),
+                    retries=False,
+                    redirect=False,
+                )
+            except urllib3.exceptions.HTTPError as exc:
+                last_error = f"{type(exc).__name__} while calling {self.api_url}"
+                continue
+            body = _json_body(resp.data)
+            if resp.status == 200:
+                status = ApprovalStatus.from_response(body, approval_id)
+                if status is None:
+                    last_error = f"HTTP 200 without a status from {self.api_url}"
+                    continue
+                return status
+            if resp.status in _RETRYABLE_STATUS or resp.status == 429:
+                last_error = f"HTTP {resp.status} from {self.api_url}"
+                continue
+            raw_error = body.get("error")
+            error: Mapping[str, Any] = raw_error if isinstance(raw_error, Mapping) else {}
+            message = str(error.get("message") or "") or None
+            if resp.status == 404:
+                raise VerictoConfigError(
+                    f"Vericto has no approval request {approval_id} in this workspace "
+                    "(it may belong to another one, or never existed).",
+                    status=404,
+                )
+            raise self._config_error(resp.status, str(error.get("code") or "") or None, message, "")
+
+        raise VerictoUnavailable(
+            f"Vericto did not report the approval after {self.max_retries + 1} attempt(s): {last_error}."
+        )
+
+    def wait_for_approval(
+        self,
+        approval_id: str,
+        *,
+        timeout: float = 300.0,
+        poll_interval: float = 5.0,
+    ) -> ApprovalStatus:
+        """Poll until a person decides, the request expires, or ``timeout`` runs out.
+
+        Returns the first status that is no longer ``pending`` — approved, denied,
+        expired or cancelled alike. **Approved is not permission**: read
+        :attr:`ApprovalStatus.runnable`, which is false in observe mode and false once a
+        grant is spent. Retrying the statement is what actually runs it, and it will be
+        refused again unless ``runnable`` is true.
+
+        Blocks the calling thread. There is no push channel: the control plane answers
+        the retry that spends the approval, so waiting is polling by construction.
+
+        Raises:
+            TimeoutError: nobody decided within ``timeout``. The request is still open;
+                the id stays valid and can be waited on again.
+            VerictoConfigError, VerictoUnavailable: as :meth:`approval_status`.
+        """
+        if poll_interval <= 0:
+            raise VerictoConfigError("poll_interval must be greater than 0 seconds.")
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            status = self.approval_status(approval_id)
+            if not status.pending:
+                return status
+            # Never sleep past the deadline: a 5-minute wait must not become 5 minutes
+            # plus a poll interval, and a caller that asked for 1 second gets 1 second.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Nobody decided approval {approval_id} within {timeout:g}s. "
+                    "The request is still open; wait on it again or ask a person directly."
+                )
+            time.sleep(min(poll_interval, remaining))
 
     def close(self) -> None:
         """Close the pooled HTTP connections. The evaluator reconnects if used again."""

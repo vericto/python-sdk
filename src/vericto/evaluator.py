@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional, Protocol, Sequence, runtime_checkable
 
-from .verdict import Verdict
+from .verdict import ApprovalStatus, Verdict
 
 
 @runtime_checkable
@@ -38,4 +38,24 @@ class Evaluator(Protocol):
 
     def supported_dialects(self) -> Optional[Sequence[str]]:
         """The dialects this evaluator handles, or ``None`` when it cannot tell."""
+        ...
+
+
+@runtime_checkable
+class ApprovalAware(Protocol):
+    """An evaluator that can also answer about approval requests.
+
+    Separate from :class:`Evaluator` because evaluating and waiting on a person are
+    different capabilities: the offline engine does the first and cannot do the second,
+    and a guard holding one must say so rather than fail on a missing attribute.
+    """
+
+    def approval_status(self, approval_id: str) -> ApprovalStatus:
+        """Where the request stands. See ``RuntimeApiEvaluator.approval_status``."""
+        ...
+
+    def wait_for_approval(
+        self, approval_id: str, *, timeout: float = 300.0, poll_interval: float = 5.0
+    ) -> ApprovalStatus:
+        """Block until a person decides. See ``RuntimeApiEvaluator.wait_for_approval``."""
         ...

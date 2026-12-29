@@ -6,8 +6,41 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+**The release that tells you a person was asked.** A statement the Vericto Runtime
+API blocks can now carry an approval request: somebody in the workspace was asked to
+approve that exact statement, and the SDK says so instead of handing back an
+undifferentiated block. Nothing here lets a statement run — a block is still a block
+on every path, including the one where the request was approved.
+
 ### Added
 
+- **`VerictoApprovalRequired`**, raised by `Vericto.enforce()` when the block
+  carries an approval request. A **subclass of `VerictoBlocked`**, so every
+  `except VerictoBlocked` written before approvals existed keeps catching it and
+  keeps being right: the statement did not run either way. Carries `approval_id`,
+  `policy_mode` and `created`, and its message says the one thing that matters —
+  wait for the decision, do not rephrase the statement, because a rephrased
+  statement is a different statement and no approval covers it.
+- **`Verdict.approval`** (a `vericto.Approval`) and **`Verdict.awaiting_approval`**,
+  for callers that read verdicts instead of catching exceptions. Only ever set on a
+  block: an `approval` on an allowed verdict is the server contradicting itself, and
+  the part that sounds like permission is dropped.
+- **`RuntimeApiEvaluator.approval_status()` and `.wait_for_approval()`**, with
+  `Vericto.approval_status()` / `Vericto.wait_for_approval()` delegating to them.
+  `wait_for_approval` blocks until a person decides, the request expires, or the
+  timeout runs out — there is no push channel, so waiting is polling by
+  construction. It never sleeps past its deadline, and a timeout raises
+  `TimeoutError` rather than reading as a decision.
+- **`vericto.ApprovalStatus`**, with `pending`, `approved` and **`runnable`**.
+  `runnable` is the only field that answers "may the statement run now": approved is
+  not enough, because the workspace may be in observe mode and a grant may already
+  be spent. It is read strictly — anything but a literal `true` is not permission.
+- **`vericto.evaluator.ApprovalAware`**, the protocol an evaluator implements to
+  answer about approvals. Offline mode does not: the local engine evaluates rules
+  and holds no workspace's approval requests, so the guard says so instead of
+  failing on a missing attribute.
 - **`.github/workflows/startup-failure-guard.yml`**: a daily scheduled job
   (`actions: read`) that fails when a workflow run in this repository ended in
   `startup_failure`. GitHub began blocking `pull_request_target` by default in
@@ -672,17 +705,18 @@ the Vericto Runtime API (`POST /api/v1/proxy/query`).
 - The Vericto engine does not evaluate the `sqlite` dialect yet: the SQLite
   wrappers raise `VerictoUnsupportedDialect` until the server lists it.
 
+[0.10.0]: https://github.com/vericto/python-sdk/releases/tag/v0.10.0
 [0.9.1]: https://github.com/vericto/python-sdk/releases/tag/v0.9.1
-[0.9.0]: https://github.com/vericto/vericto-python/releases/tag/v0.9.0
-[0.8.0]: https://github.com/vericto/vericto-python/releases/tag/v0.8.0
-[0.7.0]: https://github.com/vericto/vericto-python/releases/tag/v0.7.0
-[0.6.0]: https://github.com/vericto/vericto-python/releases/tag/v0.6.0
-[0.5.1]: https://github.com/vericto/vericto-python/releases/tag/v0.5.1
-[0.5.0]: https://github.com/vericto/vericto-python/releases/tag/v0.5.0
-[0.4.1]: https://github.com/vericto/vericto-python/releases/tag/v0.4.1
-[0.4.0]: https://github.com/vericto/vericto-python/releases/tag/v0.4.0
-[0.3.2]: https://github.com/vericto/vericto-python/releases/tag/v0.3.2
-[0.3.1]: https://github.com/vericto/vericto-python/releases/tag/v0.3.1
-[0.3.0]: https://github.com/vericto/vericto-python/releases/tag/v0.3.0
-[0.2.0]: https://github.com/vericto/vericto-python/releases/tag/v0.2.0
-[0.1.0]: https://github.com/vericto/vericto-python/releases/tag/v0.1.0
+[0.9.0]: https://github.com/vericto/python-sdk/releases/tag/v0.9.0
+[0.8.0]: https://github.com/vericto/python-sdk/releases/tag/v0.8.0
+[0.7.0]: https://github.com/vericto/python-sdk/releases/tag/v0.7.0
+[0.6.0]: https://github.com/vericto/python-sdk/releases/tag/v0.6.0
+[0.5.1]: https://github.com/vericto/python-sdk/releases/tag/v0.5.1
+[0.5.0]: https://github.com/vericto/python-sdk/releases/tag/v0.5.0
+[0.4.1]: https://github.com/vericto/python-sdk/releases/tag/v0.4.1
+[0.4.0]: https://github.com/vericto/python-sdk/releases/tag/v0.4.0
+[0.3.2]: https://github.com/vericto/python-sdk/releases/tag/v0.3.2
+[0.3.1]: https://github.com/vericto/python-sdk/releases/tag/v0.3.1
+[0.3.0]: https://github.com/vericto/python-sdk/releases/tag/v0.3.0
+[0.2.0]: https://github.com/vericto/python-sdk/releases/tag/v0.2.0
+[0.1.0]: https://github.com/vericto/python-sdk/releases/tag/v0.1.0
