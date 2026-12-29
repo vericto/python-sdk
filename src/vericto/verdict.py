@@ -38,6 +38,101 @@ class Finding:
 
 
 @dataclass(frozen=True)
+class Approval:
+    """A person has been asked about this exact statement.
+
+    Present on a block when an approval policy in the workspace covers every rule the
+    statement broke. It does **not** mean the statement may run: it means somebody was
+    asked, and the answer will arrive out of band.
+
+    Attributes:
+        approval_id: the request, to look it up or wait on it.
+        policy_mode: ``"observe"`` while the workspace is only collecting evidence, or
+            ``"enforce"`` once an approval can release a statement.
+        created: False when the same statement was already pending, i.e. this is a retry.
+            The request is per statement, so a retry joins the one already open rather
+            than opening a second.
+    """
+
+    approval_id: str
+    policy_mode: str = "observe"
+    created: bool = False
+
+
+@dataclass(frozen=True)
+class ApprovalStatus:
+    """Where an approval request stands (``GET /api/v1/approvals/<id>/status``).
+
+    Carries no statement text: an approval id is not a way to read SQL back out of
+    Vericto.
+
+    Attributes:
+        approval_id: the request this describes.
+        status: ``pending``, ``approved``, ``denied``, ``expired``, ``cancelled`` or
+            ``consumed``, as the server spells it.
+        runnable: the **only** field that answers "may the statement run now". Approved
+            is not enough: the grant has to be unspent, and in observe mode there is no
+            grant at all.
+        approved_rows: the row count a person approved, when they bounded it.
+        approved_bound: how to read ``approved_rows``: ``exact``, ``at_most`` or
+            ``estimate``.
+        expires_at: when the request stops being decidable (ISO 8601).
+        grant_expires_at: when an approval stops being spendable (ISO 8601).
+        attempts_left: how many retries the grant still allows.
+        raw: the response body, for fields this version does not model yet.
+    """
+
+    approval_id: str
+    status: str
+    runnable: bool = False
+    approved_rows: Optional[int] = None
+    approved_bound: Optional[str] = None
+    expires_at: Optional[str] = None
+    grant_expires_at: Optional[str] = None
+    attempts_left: int = 0
+    raw: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def pending(self) -> bool:
+        """True while nobody has decided yet."""
+        return self.status == "pending"
+
+    @property
+    def approved(self) -> bool:
+        """True when a person approved it.
+
+        Not the same as :attr:`runnable`: in observe mode an approved request still
+        leaves the statement blocked.
+        """
+        return self.status == "approved"
+
+    @classmethod
+    def from_response(cls, body: Mapping[str, Any], approval_id: str) -> Optional[ApprovalStatus]:
+        """Build a status from the response body, or ``None`` when it has no status.
+
+        ``None`` rather than a guess: a body this SDK cannot read must not be reported
+        as a decision, and least of all as an approval.
+        """
+        status = _opt_str(body.get("status"))
+        if not status:
+            return None
+        rows = body.get("approved_rows")
+        attempts = body.get("attempts_left")
+        return cls(
+            approval_id=_opt_str(body.get("approval_id")) or approval_id,
+            status=status,
+            # Read strictly: anything but a literal `true` is not permission.
+            runnable=body.get("runnable") is True,
+            approved_rows=int(rows) if isinstance(rows, (int, float)) and not isinstance(rows, bool) else None,
+            approved_bound=_opt_str(body.get("approved_bound")),
+            expires_at=_opt_str(body.get("expires_at")),
+            grant_expires_at=_opt_str(body.get("grant_expires_at")),
+            attempts_left=int(attempts) if isinstance(attempts, (int, float)) and not isinstance(attempts, bool) else 0,
+            raw=dict(body),
+        )
+
+
+@dataclass(frozen=True)
 class Verdict:
     """Vericto's answer for one statement.
 
@@ -65,6 +160,8 @@ class Verdict:
         engine_version: the vericto-engine version that evaluated it, when known
             (always set offline).
         cached: True when the verdict came from the guard's cache, not the server.
+        approval: set when a person was asked about this exact statement; see
+            :class:`Approval`. Only ever on a block, and never permission to run.
         raw: the response body, for fields this version does not model yet.
     """
 
@@ -85,12 +182,24 @@ class Verdict:
     mode: str = "online"
     engine_version: Optional[str] = None
     cached: bool = False
+    approval: Optional[Approval] = None
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def blocked(self) -> bool:
         """True when Vericto blocked the statement: it must not run."""
         return self.decision is Decision.BLOCKED
+
+    @property
+    def awaiting_approval(self) -> bool:
+        """True when the statement is blocked **and** a person has been asked about it.
+
+        Never permission to run: a blocked statement stays blocked whatever this says.
+        What it changes is what to do next — wait for the decision, not rephrase the
+        statement, because a rephrased statement is a different statement and no
+        approval covers it.
+        """
+        return self.approval is not None
 
     @property
     def masked(self) -> bool:
@@ -145,6 +254,10 @@ class Verdict:
             ruleset_version=_opt_str(body.get("ruleset_version")),
             mode=_opt_str(body.get("mode")) or "online",
             engine_version=_opt_str(body.get("engine_version")),
+            # Only read on a block: an `approval` on anything else would be the server
+            # contradicting itself, and the safe reading of a contradiction is to ignore
+            # the part that sounds like permission.
+            approval=_approval(body) if decision is Decision.BLOCKED else None,
             raw=dict(body),
         )
 
@@ -158,6 +271,23 @@ def _opt_str(value: Any) -> Optional[str]:
     if value is None or value == "":
         return None
     return str(value)
+
+
+def _approval(body: Mapping[str, Any]) -> Optional[Approval]:
+    """The `approval` object of a 403, when the server sent a usable one.
+
+    An approval without an id is dropped rather than half-built: every use of it — the
+    message, the wait, the audit trail — needs the id, and `None` reads correctly as
+    "nobody was asked", which is the state the SDK handled before this field existed.
+    """
+    raw = body.get("approval")
+    if not isinstance(raw, Mapping):
+        return None
+    approval_id = _opt_str(raw.get("approval_id"))
+    if not approval_id:
+        return None
+    mode = _opt_str(raw.get("policy_mode")) or "observe"
+    return Approval(approval_id=approval_id, policy_mode=mode, created=bool(raw.get("created")))
 
 
 def _findings(

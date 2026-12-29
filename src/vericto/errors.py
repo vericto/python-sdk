@@ -7,7 +7,9 @@ Every exception derives from :class:`VerictoError`, so ``except VerictoError``
 catches anything this package raises. The two you normally handle are:
 
 * :class:`VerictoBlocked`: Vericto evaluated the statement and blocked it. The
-  statement was **not** executed.
+  statement was **not** executed. :class:`VerictoApprovalRequired` is the subclass
+  raised when a person was also asked to approve it — still blocked, so an existing
+  ``except VerictoBlocked`` keeps working.
 * :class:`VerictoUnavailable`: Vericto could not give a verdict (network,
   timeout, server error, monthly quota; offline: the local ``vericto serve``
   process failed) and the guard runs with
@@ -124,6 +126,47 @@ class VerictoBlocked(VerictoError):
     def suggested_fix(self) -> Optional[str]:
         """The safer statement Vericto proposes, when it has one (``verdict.suggested_fix``)."""
         return self.verdict.suggested_fix
+
+
+class VerictoApprovalRequired(VerictoBlocked):
+    """Vericto blocked the statement **and** asked a person to approve it.
+
+    A subclass of :class:`VerictoBlocked` on purpose: the statement did not run, so every
+    ``except VerictoBlocked`` written before approvals existed keeps catching it and keeps
+    being right. Catch this one only when you want to wait for the decision.
+
+    The one thing not to do is rephrase the statement. A rephrased statement is a
+    different statement, so the approval a person is looking at would not cover it — and
+    the retry opens a second request instead of joining the one already pending.
+
+    Attributes:
+        approval_id: the request a person was asked to decide.
+        policy_mode: ``"observe"`` while the workspace only collects evidence (the
+            statement will stay blocked even if approved), ``"enforce"`` once an
+            approval can release it.
+        created: False when this statement was already pending, i.e. this is a retry.
+    """
+
+    def __init__(self, verdict: Verdict, sql: str) -> None:
+        super().__init__(verdict, sql)
+        approval = verdict.approval
+        if approval is None:  # pragma: no cover - the guard only raises this with one
+            raise ValueError("VerictoApprovalRequired needs a verdict carrying an approval")
+        self.approval_id = approval.approval_id
+        self.policy_mode = approval.policy_mode
+        self.created = approval.created
+        waiting = (
+            "A person has been asked to approve it" if approval.created else "A person was already asked to approve it"
+        )
+        note = (
+            f". {waiting} (approval {approval.approval_id}). "
+            "Wait for the decision instead of rephrasing the statement: a rephrased "
+            "statement is a different statement and no approval covers it."
+        )
+        if approval.policy_mode != "enforce":
+            note += " This workspace is in observe mode, so the statement stays blocked even once approved."
+        # `args` is what str() reads; the base class already built the block's own text.
+        self.args = (f"{self.args[0] if self.args else 'Query blocked'}{note}",)
 
 
 class VerictoFailOpenWarning(UserWarning):
